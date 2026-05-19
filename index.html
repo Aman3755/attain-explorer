@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ATTAIN Project — Demographic Explorer</title>
+
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chroma-js@2.4.2/chroma.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@turf/turf@7/turf.min.js"></script>
+
+<!-- Shapefile import (shpjs) -->
+<script src="https://unpkg.com/shpjs@4.0.4/dist/shp.min.js"></script>
+<!-- Shapefile export (@mapbox/shp-write) -->
+<script src="https://unpkg.com/@mapbox/shp-write@0.4.3/shpwrite.js"></script>
+
+<link rel="stylesheet" href="style.css"/>
+</head>
+<body>
+
+<header>
+  <div class="hdr-left">
+    <h1>ATTAIN Project — Demographic Explorer</h1>
+  </div>
+
+  <div class="hdr-search">
+    <input id="searchBox" placeholder="Search address (e.g. 'Beale St, Memphis')…">
+    <button id="searchBtn">Go</button>
+  </div>
+
+  <div class="hdr-map-actions">
+    <button id="zoomBtn"      class="hdr-btn">Zoom to selection</button>
+    <button id="resetViewBtn" class="hdr-btn">Reset view</button>
+    <button id="copyUrlBtn"   class="hdr-btn">Copy URL</button>
+  </div>
+
+  <div class="hdr-export">
+    <span class="hdr-label">Export:</span>
+    <label class="hdr-radio"><input type="radio" name="exportMode" value="per_bg" checked> Per-BG</label>
+    <label class="hdr-radio"><input type="radio" name="exportMode" value="dissolved"> Dissolved</label>
+    <button id="exportCsvBtn" class="hdr-btn">CSV</button>
+    <button id="exportGeoBtn" class="hdr-btn">GeoJSON</button>
+    <button id="exportShpBtn" class="hdr-btn">Shapefile</button>
+  </div>
+
+  <div class="hdr-basemap">
+    <label>Basemap:</label>
+    <select id="basemapSelect">
+      <option value="carto-light">Light</option>
+      <option value="carto-dark">Dark</option>
+      <option value="osm">Streets (OSM)</option>
+      <option value="esri-sat">Satellite</option>
+    </select>
+  </div>
+</header>
+
+<main>
+  <aside id="controls">
+
+    <details open>
+      <summary>Background layer</summary>
+      <div id="layerList"></div>
+      <div id="legend"></div>
+      <label class="opt"><input type="range" id="opacityRange" min="0" max="100" value="65"> Opacity</label>
+      <label class="opt"><input type="checkbox" id="showBordersChk" checked> BG borders</label>
+    </details>
+
+    <details open>
+      <summary>Selection tools</summary>
+      <p class="hint">Whole-BG selection (snaps to block group):</p>
+      <div class="tool-row">
+        <button data-tool="click"   class="tool-btn active" title="Click a BG">Click</button>
+        <button data-tool="paint"   class="tool-btn"        title="Hold and drag">Paint</button>
+        <button data-tool="rect"    class="tool-btn"        title="Drag a rectangle">Rect</button>
+        <button data-tool="poly"    class="tool-btn"        title="Click vertices, double-click to close">Polygon</button>
+      </div>
+      <p class="hint">Free-shape selection (area-weighted, not snapped):</p>
+      <div class="tool-row">
+        <button data-tool="free"    class="tool-btn"        title="Draw a free polygon — stats use intersection-area weighting">Free area</button>
+        <button data-tool="buffer"  class="tool-btn"        title="Click a point, then buffer radius">Buffer</button>
+      </div>
+      <div class="tool-row" id="bufferOpts" style="display:none">
+        <label class="opt" style="flex:1">Radius (mi): <input type="number" id="bufferRadius" min="0.05" max="20" step="0.05" value="0.5" style="width:60px"></label>
+      </div>
+      <div class="tool-row">
+        <button id="addModeBtn" class="tool-btn tiny active" title="Add">+ Add</button>
+        <button id="subModeBtn" class="tool-btn tiny"        title="Remove">− Sub</button>
+        <button id="clearBtn"   class="tool-btn warn"        title="Clear current set">Clear set</button>
+      </div>
+    </details>
+
+    <details>
+      <summary>MATA overlays</summary>
+      <label class="opt"><input type="checkbox" id="showRoutesChk"> Bus routes</label>
+      <label class="opt"><input type="checkbox" id="showStopsChk"> Bus stops</label>
+    </details>
+
+    <details>
+      <summary>Import shapefile / GeoJSON</summary>
+      <p class="hint">Drop a .zip shapefile or .geojson:</p>
+      <input type="file" id="importFile" accept=".zip,.geojson,.json">
+      <div class="tool-row">
+        <label class="opt" style="flex:1">
+          <input type="radio" name="importMode" value="select" checked> Select BGs inside
+        </label>
+        <label class="opt" style="flex:1">
+          <input type="radio" name="importMode" value="free"> Use as free area
+        </label>
+      </div>
+    </details>
+
+  </aside>
+
+  <div id="map"></div>
+
+  <aside id="stats">
+
+    <details open class="filter-panel">
+      <summary>Filter BGs by attribute</summary>
+      <p class="hint">Highlight BGs matching <i>all</i> conditions (others fade).</p>
+      <div id="filterRows"></div>
+      <div class="tool-row">
+        <button id="addFilterBtn"   class="tool-btn tiny">+ Add rule</button>
+        <button id="clearFilterBtn" class="tool-btn tiny warn">Clear filter</button>
+      </div>
+    </details>
+
+    <div id="setTabs"></div>
+    <div id="selCount" class="sel-count">No BGs selected</div>
+    <div id="freeAreaInfo" style="display:none"></div>
+    <div id="statsBody">
+      <p class="empty">Showing Shelby County baseline.</p>
+    </div>
+  </aside>
+</main>
+
+<div id="hoverTip" class="hover-tip" style="display:none"></div>
+
+<script src="app.js"></script>
+</body>
+</html>
