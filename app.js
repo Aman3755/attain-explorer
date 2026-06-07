@@ -52,6 +52,13 @@ const COUNT_COLS = ['pop','hh','seniors','children','disabled','minority',
                     'hh_0veh','workers','transit_cmt','drove','walk','wfh',
                     'pov_hh','trans_dep','lep_hh','hu','area_km2'];
 
+/* Minimum BG-area overlap fraction for a block group to be included in a
+   free-area selection/export. Below this, the overlap is treated as a
+   negligible boundary sliver and dropped. Used by BOTH selectedFeatures()
+   (export) and aggregateFreeArea() (right-hand panel) so the two stay
+   consistent. */
+const FREE_AREA_MIN_FRAC = 0.05;   // 5%
+
 /* ─── Basemaps ───────────────────────────────────────────────────── */
 const BASEMAPS = {
   'carto-light': {
@@ -791,7 +798,7 @@ function selectedFeatures() {
         const interArea = turf.area(inter) / 1e6;
         const bgArea = bgAreaCache.get(f.properties.GEOID) || (turf.area(f)/1e6);
         const frac = bgArea > 0 ? interArea / bgArea : 0;
-        if (frac > 0.001) {
+        if (frac > FREE_AREA_MIN_FRAC) {
           const ff = JSON.parse(JSON.stringify(f));
           // Area-weight the count columns so per-BG rows sum to the
           // free-area totals shown in the right-hand stats panel.
@@ -972,7 +979,7 @@ function aggregateFreeArea() {
       const interArea = turf.area(inter) / 1e6;
       const bgArea = bgAreaCache.get(f.properties.GEOID) || (turf.area(f)/1e6);
       const frac = bgArea > 0 ? interArea / bgArea : 0;
-      if (frac > 0.001) w.set(f.properties.GEOID, frac);
+      if (frac > FREE_AREA_MIN_FRAC) w.set(f.properties.GEOID, frac);
     } catch (e) {}
   }
   const agg = aggregate(w);
