@@ -44,6 +44,14 @@ const LAYER_GROUPS = [
 ];
 const LAYERS = LAYER_GROUPS.flatMap(g => g.layers);
 
+/* Count (extensive) columns — summable, so they get area-weighted by the
+   free-area overlap fraction. Everything else (pct_*, med_*, density,
+   transit_need, GEOID) is a rate/identifier and is left as-is. Keep this in
+   sync with the sumCols list in aggregate(). */
+const COUNT_COLS = ['pop','hh','seniors','children','disabled','minority',
+                    'hh_0veh','workers','transit_cmt','drove','walk','wfh',
+                    'pov_hh','trans_dep','lep_hh','hu','area_km2'];
+
 /* ─── Basemaps ───────────────────────────────────────────────────── */
 const BASEMAPS = {
   'carto-light': {
@@ -785,6 +793,12 @@ function selectedFeatures() {
         const frac = bgArea > 0 ? interArea / bgArea : 0;
         if (frac > 0.001) {
           const ff = JSON.parse(JSON.stringify(f));
+          // Area-weight the count columns so per-BG rows sum to the
+          // free-area totals shown in the right-hand stats panel.
+          // Rates (pct_*, med_*, density, transit_need) are left untouched.
+          for (const c of COUNT_COLS) {
+            if (ff.properties[c] != null) ff.properties[c] = +(ff.properties[c] * frac).toFixed(4);
+          }
           ff.properties._frac = +frac.toFixed(4);
           out.push(ff);
         }
@@ -798,7 +812,7 @@ function selectedFeatures() {
 }
 
 function exportCSV() {
-  const feats = selectedFeatures();
+  const feats = exportFeatures();   // honors Per-BG / Dissolved toggle
   if (!feats.length) { alert('Nothing to export — select BGs or draw a free area first.'); return; }
   const cols = Object.keys(feats[0].properties);
   const lines = [cols.join(',')];
@@ -916,9 +930,7 @@ function computeBaseline() {
 
 function aggregate(weights) {
   // weights: Map<GEOID, fraction>  (1.0 for whole-BG selection)
-  const sumCols = ['pop','hh','seniors','children','disabled','minority',
-                   'hh_0veh','workers','transit_cmt','drove','walk','wfh',
-                   'pov_hh','trans_dep','lep_hh','area_km2','hu'];
+  const sumCols = COUNT_COLS;
   const out = {n: weights.size};
   for (const c of sumCols) out[c] = 0;
   let inc_num = 0, inc_den = 0;
